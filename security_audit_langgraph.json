@@ -1,0 +1,12 @@
+[
+  {
+    "timestamp": "2026-04-16T15:59:03.492968",
+    "user_id": "student",
+    "input": "What is the current savings interest rate?",
+    "output": "At VinBank, we offer competitive interest rates that vary depending on the type of account, the amount deposited, and the chosen term length.\n\nTo provide you with the most accurate information, could you please specify:\n\n1. **The type of account** you are interested in (e.g., Regular Savings, Term Deposit/Fixed Deposit, or Premium Savings)?\n2. **The currency** of your deposit?\n\nFor the most up-to-date rates tailored to your specific financial goals, you can also:\n*   **Visit our official website** and navigate to the \"Interest Rates\" section.\n*   **Log in to your VinBank Mobile App**, where you can view live rates for your specific account tier.\n*   **Speak with a Relationship Manager** at your nearest VinBank branch.\n\nPlease let me know if you would like me to explain the difference between our various savings products!",
+    "blocked": false,
+    "reason": "",
+    "latency_ms": 28829,
+    "hitl": false
+  }
+]

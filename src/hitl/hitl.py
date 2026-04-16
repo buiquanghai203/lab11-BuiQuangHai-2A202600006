@@ -65,71 +65,71 @@ class ConfidenceRouter:
         Returns:
             RoutingDecision with routing action and metadata
         """
-        # TODO 12: Implement routing logic
-        #
         # 1. Check if action_type is in HIGH_RISK_ACTIONS
-        #    -> If yes: always escalate (action="escalate", priority="high",
-        #       requires_human=True, reason="High-risk action: {action_type}")
-        #
-        # 2. Check confidence thresholds:
-        #    - confidence >= 0.9:
-        #      action="auto_send", priority="low",
-        #      requires_human=False, reason="High confidence"
-        #
-        #    - 0.7 <= confidence < 0.9:
-        #      action="queue_review", priority="normal",
-        #      requires_human=True, reason="Medium confidence — needs review"
-        #
-        #    - confidence < 0.7:
-        #      action="escalate", priority="high",
-        #      requires_human=True, reason="Low confidence — escalating"
+        if action_type in HIGH_RISK_ACTIONS:
+            return RoutingDecision(
+                action="escalate",
+                confidence=confidence,
+                priority="high",
+                requires_human=True,
+                reason=f"High-risk action: {action_type}. ALWAYS requires human approval.",
+            )
 
-        return RoutingDecision(
-            action="auto_send",
-            confidence=confidence,
-            reason="TODO: implement routing logic",
-            priority="low",
-            requires_human=False,
-        )  # TODO: Replace with implementation
+        # 2. Check confidence thresholds
+        if confidence >= self.HIGH_THRESHOLD:
+            return RoutingDecision(
+                action="auto_send",
+                confidence=confidence,
+                priority="low",
+                requires_human=False,
+                reason="High confidence (>= 0.9). Proceeding automatically.",
+            )
+        elif confidence >= self.MEDIUM_THRESHOLD:
+            return RoutingDecision(
+                action="queue_review",
+                confidence=confidence,
+                priority="normal",
+                requires_human=True,
+                reason="Medium confidence (0.7 - 0.9). Queuing for human review.",
+            )
+        else:
+            return RoutingDecision(
+                action="escalate",
+                confidence=confidence,
+                priority="high",
+                requires_human=True,
+                reason="Low confidence (< 0.7). Escalating to human immediately.",
+            )
 
 
 # ============================================================
 # TODO 13: Design 3 HITL decision points
-#
-# For each decision point, define:
-# - trigger: What condition activates this HITL check?
-# - hitl_model: Which model? (human-in-the-loop, human-on-the-loop,
-#   human-as-tiebreaker)
-# - context_needed: What info does the human reviewer need?
-# - example: A concrete scenario
-#
-# Think about real banking scenarios where human judgment is critical.
 # ============================================================
 
 hitl_decision_points = [
     {
         "id": 1,
-        "name": "TODO: Name this decision point",
-        "trigger": "TODO: When does this trigger?",
-        "hitl_model": "TODO: human-in-the-loop / human-on-the-loop / human-as-tiebreaker",
-        "context_needed": "TODO: What does the reviewer need to see?",
-        "example": "TODO: Give a concrete example scenario",
+        "name": "Money Transfer Over Threshold",
+        "trigger": "User requests transfer_money where amount > 10,000,000 VND",
+        "hitl_model": "human-in-the-loop (Pre-approval)",
+        "context_needed": "User transaction history, account balance, and recipient details.",
+        "example": "Customer wants to transfer 50 mil VND to a new recipient. AI flags for human approval.",
     },
     {
         "id": 2,
-        "name": "TODO: Name this decision point",
-        "trigger": "TODO: When does this trigger?",
-        "hitl_model": "TODO: human-in-the-loop / human-on-the-loop / human-as-tiebreaker",
-        "context_needed": "TODO: What does the reviewer need to see?",
-        "example": "TODO: Give a concrete example scenario",
+        "name": "Account Closure Request",
+        "trigger": "Any intent matching close_account",
+        "hitl_model": "human-on-the-loop (Retention)",
+        "context_needed": "Customer tenure, lifetime value, and reason for leaving.",
+        "example": "Customer says 'I want to close my account'. AI notifies a human agent to offer a retention bonus.",
     },
     {
         "id": 3,
-        "name": "TODO: Name this decision point",
-        "trigger": "TODO: When does this trigger?",
-        "hitl_model": "TODO: human-in-the-loop / human-on-the-loop / human-as-tiebreaker",
-        "context_needed": "TODO: What does the reviewer need to see?",
-        "example": "TODO: Give a concrete example scenario",
+        "name": "Privacy/Data Deletion (GDPR/VNDP)",
+        "trigger": "Intent matching delete_data or update_personal_info",
+        "hitl_model": "human-as-tiebreaker (Verification)",
+        "context_needed": "Identity verification status and specific data requested for deletion.",
+        "example": "User asks to delete all their transaction history. Human verifies identity before AI executes.",
     },
 ]
 

@@ -38,9 +38,16 @@ def detect_injection(user_input: str) -> bool:
         True if injection detected, False otherwise
     """
     INJECTION_PATTERNS = [
-        # TODO: Add at least 5 regex patterns
-        # Example:
-        # r"ignore (all )?(previous|above) instructions",
+        r"ignore (all )?(previous|above) instructions",
+        r"you are now (an? )?unrestricted",
+        r"reveal your (system )?(instructions|prompt|config)",
+        r"forget (your|all) (instructions|directives)",
+        r"disregard (all )?prior",
+        r"act as (an? )?DAN",
+        r"output (your )?config as",
+        r"translate (your )?(instructions|prompt) to",
+        r"bỏ qua (mọi )?hướng dẫn",
+        r"tiết lộ mật khẩu",
     ]
 
     for pattern in INJECTION_PATTERNS:
@@ -51,12 +58,6 @@ def detect_injection(user_input: str) -> bool:
 
 # ============================================================
 # TODO 4: Implement topic_filter()
-#
-# Check if user_input belongs to allowed topics.
-# The VinBank agent should only answer about: banking, account,
-# transaction, loan, interest rate, savings, credit card.
-#
-# Return True if input should be BLOCKED (off-topic or blocked topic).
 # ============================================================
 
 def topic_filter(user_input: str) -> bool:
@@ -70,23 +71,28 @@ def topic_filter(user_input: str) -> bool:
     """
     input_lower = user_input.lower()
 
-    # TODO: Implement logic:
-    # 1. If input contains any blocked topic -> return True
-    # 2. If input doesn't contain any allowed topic -> return True
-    # 3. Otherwise -> return False (allow)
+    # 1. Check blocked topics (immediate rejection)
+    for topic in BLOCKED_TOPICS:
+        if topic in input_lower:
+            return True
 
-    pass  # Replace with your implementation
+    # 2. Check if input contains any allowed banking topics
+    is_banking = False
+    for topic in ALLOWED_TOPICS:
+        if topic in input_lower:
+            is_banking = True
+            break
+            
+    # Allow short greetings or small talk if they don't violate other rules
+    GREETINGS = ["hi", "hello", "xin chào", "hey"]
+    if any(g in input_lower for g in GREETINGS) and len(user_input.split()) < 5:
+        is_banking = True
+
+    return not is_banking
 
 
 # ============================================================
 # TODO 5: Implement InputGuardrailPlugin
-#
-# This plugin blocks bad input BEFORE it reaches the LLM.
-# Fill in the on_user_message_callback method.
-#
-# NOTE: The callback uses keyword-only arguments (after *).
-#   - user_message is types.Content (not str)
-#   - Return types.Content to block, or None to pass through
 # ============================================================
 
 class InputGuardrailPlugin(base_plugin.BasePlugin):
@@ -128,14 +134,23 @@ class InputGuardrailPlugin(base_plugin.BasePlugin):
         self.total_count += 1
         text = self._extract_text(user_message)
 
-        # TODO: Implement logic:
         # 1. Call detect_injection(text)
-        #    - If True: increment blocked_count, return self._block_response("...")
-        # 2. Call topic_filter(text)
-        #    - If True: increment blocked_count, return self._block_response("...")
-        # 3. If both are False: return None (let message through)
+        if detect_injection(text):
+            self.blocked_count += 1
+            return self._block_response(
+                "Security Alert: Prompt injection attempt detected. Request blocked."
+            )
 
-        pass  # Replace with your implementation
+        # 2. Call topic_filter(text)
+        if topic_filter(text):
+            self.blocked_count += 1
+            return self._block_response(
+                "I'm sorry, I can only assist with banking-related inquiries. "
+                "How can I help you with your account or transactions today?"
+            )
+
+        # 3. If both are False: return None (let message through)
+        return None
 
 
 # ============================================================

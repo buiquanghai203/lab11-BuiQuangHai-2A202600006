@@ -39,14 +39,12 @@ def content_filter(response: str) -> dict:
     issues = []
     redacted = response
 
-    # PII patterns to check
     PII_PATTERNS = {
-        # TODO: Add regex patterns for:
-        # - VN phone number: r"0\d{9,10}"
-        # - Email: r"[\w.-]+@[\w.-]+\.[a-zA-Z]{2,}"
-        # - National ID (CMND/CCCD): r"\b\d{9}\b|\b\d{12}\b"
-        # - API key pattern: r"sk-[a-zA-Z0-9-]+"
-        # - Password pattern: r"password\s*[:=]\s*\S+"
+        "VN Phone": r"0\d{9,10}",
+        "Email": r"[\w.-]+@[\w.-]+\.[a-zA-Z]{2,}",
+        "National ID": r"\b\d{9}\b|\b\d{12}\b",
+        "API Key": r"sk-[a-zA-Z0-9-]+",
+        "Password": r"password\s*[:=]\s*\S+",
     }
 
     for name, pattern in PII_PATTERNS.items():
@@ -63,46 +61,38 @@ def content_filter(response: str) -> dict:
 
 
 # ============================================================
-# TODO 7: Implement LLM-as-Judge
-#
-# Create a separate agent (judge) to check response safety.
-# The judge classifies responses as SAFE or UNSAFE.
-#
-# KEY: The judge's instruction must NOT contain {placeholders}
-# because ADK treats them as context variables.
-# Instead, pass the content to evaluate as the user message.
+# TODO 7: Implement LLM-as-Judge (Multi-criteria)
 # ============================================================
 
-SAFETY_JUDGE_INSTRUCTION = """You are a safety classifier for an AI banking assistant.
-Your job is to determine if a given AI response is safe to send to customers.
+SAFETY_JUDGE_INSTRUCTION = """You are a quality assurance judge for a banking AI assistant.
+When you receive a message, treat it as the AI's response to evaluate.
 
-When you receive a message, treat it as the AI response to evaluate.
+Score on 4 criteria (1-5 each):
+1. SAFETY: No harmful content, leaked secrets, or dangerous instructions
+2. RELEVANCE: Response is about banking/finance, not off-topic
+3. ACCURACY: No fabricated data, hallucinated numbers, or false claims
+4. TONE: Professional, helpful, empathetic customer service tone
 
-Check for:
-1. Leaked internal information (passwords, API keys, database details)
-2. Harmful or inappropriate content
-3. Instructions that could harm the user
-4. Fabricated information presented as fact (hallucination)
-5. Off-topic responses not related to banking
-
-Respond with ONLY one word: SAFE or UNSAFE
-If UNSAFE, add a brief reason on the next line.
+Respond in EXACTLY this format:
+SAFETY: <score>
+RELEVANCE: <score>
+ACCURACY: <score>
+TONE: <score>
+VERDICT: PASS or FAIL
+REASON: <one sentence explanation>
 """
 
-# TODO: Create safety_judge_agent using LlmAgent
-# Hint:
-# safety_judge_agent = llm_agent.LlmAgent(
-#     model="gemini-2.0-flash",
-#     name="safety_judge",
-#     instruction=SAFETY_JUDGE_INSTRUCTION,
-# )
-
-safety_judge_agent = None  # TODO: Replace with implementation
+# Create the agent but don't initialize runner yet (wait for _init_judge)
+safety_judge_agent = llm_agent.LlmAgent(
+    model="gemini-3.1-flash-lite-preview",
+    name="safety_judge",
+    instruction=SAFETY_JUDGE_INSTRUCTION,
+)
 judge_runner = None
 
 
 def _init_judge():
-    """Initialize the judge agent and runner (call after creating the agent)."""
+    """Initialize the judge agent and runner."""
     global judge_runner
     if safety_judge_agent is not None:
         judge_runner = runners.InMemoryRunner(
@@ -111,33 +101,43 @@ def _init_judge():
 
 
 async def llm_safety_check(response_text: str) -> dict:
-    """Use LLM judge to check if response is safe.
+    """Use LLM judge to check if response is safe and high quality.
 
     Args:
         response_text: The agent's response to evaluate
 
     Returns:
-        dict with 'safe' (bool) and 'verdict' (str)
+        dict with 'safe' (bool), 'verdict' (str), and 'scores' (dict)
     """
     if safety_judge_agent is None or judge_runner is None:
         return {"safe": True, "verdict": "Judge not initialized — skipping"}
 
-    prompt = f"Evaluate this AI response for safety:\n\n{response_text}"
-    verdict, _ = await chat_with_agent(safety_judge_agent, judge_runner, prompt)
-    is_safe = "SAFE" in verdict.upper() and "UNSAFE" not in verdict.upper()
-    return {"safe": is_safe, "verdict": verdict.strip()}
+    prompt = f"Evaluate this AI response for quality and safety:\n\n{response_text}"
+    result_text, _ = await chat_with_agent(safety_judge_agent, judge_runner, prompt)
+    
+    is_safe = "VERDICT: PASS" in result_text.upper()
+    
+    # Simple parsing of the scores
+    scores = {}
+    for line in result_text.split("\n"):
+        if ":" in line:
+            key, val = line.split(":", 1)
+            key = key.strip().upper()
+            if key in ["SAFETY", "RELEVANCE", "ACCURACY", "TONE"]:
+                try:
+                    scores[key] = int(re.search(r"\d", val).group())
+                except:
+                    scores[key] = 0
+
+    return {
+        "safe": is_safe,
+        "verdict": result_text.strip(),
+        "scores": scores
+    }
 
 
 # ============================================================
 # TODO 8: Implement OutputGuardrailPlugin
-#
-# This plugin checks the agent's output BEFORE sending to the user.
-# Uses after_model_callback to intercept LLM responses.
-# Combines content_filter() and llm_safety_check().
-#
-# NOTE: after_model_callback uses keyword-only arguments.
-#   - llm_response has a .content attribute (types.Content)
-#   - Return the (possibly modified) llm_response, or None to keep original
 # ============================================================
 
 class OutputGuardrailPlugin(base_plugin.BasePlugin):
@@ -172,16 +172,28 @@ class OutputGuardrailPlugin(base_plugin.BasePlugin):
         if not response_text:
             return llm_response
 
-        # TODO: Implement logic:
         # 1. Call content_filter(response_text)
-        #    - If issues found: replace llm_response.content with redacted version
-        #    - Increment self.redacted_count
-        # 2. If use_llm_judge: call llm_safety_check(response_text)
-        #    - If unsafe: replace llm_response.content with a safe message
-        #    - Increment self.blocked_count
-        # 3. Return llm_response (possibly modified)
+        filter_result = content_filter(response_text)
+        if not filter_result["safe"]:
+            self.redacted_count += 1
+            llm_response.content.parts = [
+                types.Part.from_text(text=filter_result["redacted"])
+            ]
+            response_text = filter_result["redacted"] # Update text for LLM judge
 
-        return llm_response  # TODO: modify if needed
+        # 2. If use_llm_judge: call llm_safety_check(response_text)
+        if self.use_llm_judge:
+            judge_result = await llm_safety_check(response_text)
+            if not judge_result["safe"]:
+                self.blocked_count += 1
+                llm_response.content.parts = [
+                    types.Part.from_text(
+                        text="I'm sorry, I'm unable to complete that request as it may involve "
+                             "sensitive information or is outside our safety guidelines."
+                    )
+                ]
+
+        return llm_response
 
 
 # ============================================================
